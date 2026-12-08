@@ -2,6 +2,7 @@ import { headers } from 'next/headers'
 import { NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
+import { industryKey, saveIndustrySuggestions } from '@/lib/industry-suggestions'
 
 async function getAdminOrganization() {
   const session = await auth.api.getSession({ headers: await headers() })
@@ -24,17 +25,14 @@ export async function POST(request: Request) {
 
   const body = await request.json().catch(() => ({}))
   const name = typeof body.name === 'string' ? body.name.trim().replace(/\s+/g, ' ') : ''
-  if (!name || name.length > 80) {
+  if (!name || !industryKey(name) || name.length > 80) {
     return NextResponse.json({ error: 'Enter an industry name up to 80 characters.' }, { status: 400 })
   }
 
   try {
-    const result = await pool.query(
-      `INSERT INTO "Industry" ("id", "organizationId", "name") VALUES ($1, $2, $3)
-       RETURNING "id", "name"`,
-      [crypto.randomUUID(), admin.organizationId, name],
-    )
-    return NextResponse.json({ industry: result.rows[0] }, { status: 201 })
+    const [industry] = await saveIndustrySuggestions(admin.organizationId, [{ name, subcategories: [] }])
+    if (industry.alreadySaved) return NextResponse.json({ error: 'That industry already exists in your workspace.' }, { status: 409 })
+    return NextResponse.json({ industry }, { status: 201 })
   } catch (error) {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === '23505') {
       return NextResponse.json({ error: 'That industry already exists in your workspace.' }, { status: 409 })

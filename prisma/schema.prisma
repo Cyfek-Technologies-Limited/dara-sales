@@ -25,6 +25,7 @@ model Organization {
   updatedAt         DateTime           @updatedAt
   members           OrganizationMember[]
   industries        Industry[]
+  industrySuggestionHistory IndustrySuggestionHistory[]
   subscriptions     Subscription[]
   invitations       OrganizationInvite[]
   opportunities     Opportunity[]
@@ -74,6 +75,16 @@ model Industry {
 
   @@unique([organizationId, name])
   @@index([organizationId])
+  @@schema("public")
+}
+
+model IndustrySuggestionHistory {
+  organizationId String
+  key String
+  name String
+  createdAt DateTime @default(now()) @db.Timestamptz
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  @@id([organizationId,key])
   @@schema("public")
 }
 

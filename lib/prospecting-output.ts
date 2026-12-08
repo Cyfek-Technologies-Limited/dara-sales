@@ -8,7 +8,7 @@ export const industrySuggestionsFormat = {
     required: ['industries'],
     properties: {
       industries: {
-        type: 'array', minItems: 1, maxItems: 5,
+        type: 'array', minItems: 0, maxItems: 5,
         items: {
           type: 'object', additionalProperties: false,
           required: ['name', 'reason', 'subcategories'],
