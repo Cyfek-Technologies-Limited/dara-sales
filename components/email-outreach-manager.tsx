@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from 'react'
 import { Mail, PenLine, LoaderCircle, Pause } from 'lucide-react'
 import OutreachLiveMonitor from '@/components/outreach-live-monitor'
 import OutreachContactDirectory from '@/components/outreach-contact-directory'
+import SmtpPasswordHelp from '@/components/smtp-password-help'
 
 type Attachment = { id?: string; name: string; type: string; size: number; content?: string }
 
@@ -166,7 +167,7 @@ export default function EmailOutreachManager() {
           <label className="text-sm font-semibold">Business email<input required type="email" autoComplete="username" value={mailbox.email} onChange={e => setMailbox({ ...mailbox, email: e.target.value })} className={field} placeholder="you@yourbusiness.com" /></label>
           <label className="text-sm font-semibold">SMTP server<input required value={mailbox.host} onChange={e => setMailbox({ ...mailbox, host: e.target.value })} className={field} placeholder="smtp.yourprovider.com" /></label>
           <label className="text-sm font-semibold">Secure SMTP port<select value={mailbox.port} onChange={e => setMailbox({ ...mailbox, port: e.target.value })} className={field}><option value="587">587 - STARTTLS</option><option value="465">465 - TLS</option></select></label>
-          <label className="text-sm font-semibold sm:col-span-2">SMTP password / app password<input required type="password" autoComplete="new-password" value={mailbox.password} onChange={e => setMailbox({ ...mailbox, password: e.target.value })} className={field} /></label>
+          <div className="sm:col-span-2"><div className="flex items-center gap-1.5"><label htmlFor="smtp-mailbox-password" className="text-sm font-semibold">SMTP password / app password</label><SmtpPasswordHelp /></div><input id="smtp-mailbox-password" required type="password" autoComplete="new-password" value={mailbox.password} onChange={e => setMailbox({ ...mailbox, password: e.target.value })} className={field} /></div>
         </fieldset>
         <p className="text-xs leading-5 text-slate-600 sm:col-span-2">Use the SMTP settings from your email provider. Some providers require a separate app password or disable password-based SMTP. Connecting checks sign-in without sending an email. You can add another mailbox while outreach runs. Pause before changing the active sender or its credentials.</p>
         <button disabled={connecting || busy || !data?.mailboxConnectionAvailable} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0b1f3a] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"><Mail className="size-4" />{connecting ? 'Connecting...' : data?.senders.length ? 'Add mailbox' : 'Connect business mailbox'}</button>
