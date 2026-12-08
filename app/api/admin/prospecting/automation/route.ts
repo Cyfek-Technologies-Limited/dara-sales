@@ -1,8 +1,22 @@
-import { NextResponse } from 'next/server'
+import { after, NextResponse } from 'next/server'
 import { getWorkspaceSession } from '@/lib/admin-session'
 import { pool } from '@/lib/db'
+import { processProspectDiscovery } from '@/lib/automatic-prospecting'
 
 export const dynamic = 'force-dynamic'
+export const runtime = 'nodejs'
+export const maxDuration = 180
+
+function startDiscovery(organizationId: string, authUserId: string) {
+  after(async()=>{
+    try { await processProspectDiscovery({organizationId,authUserId}) }
+    catch(error) {
+      console.error('[prospecting] Could not start discovery', {code:(error as {code?:string})?.code || 'UNEXPECTED_ERROR'})
+      await pool.query(`UPDATE "ProspectDiscovery" SET "lastMessage"='The discovery worker could not start. Please retry or check server logs.'
+        WHERE "organizationId"=$1 AND "authUserId"=$2 AND "enabled" AND ("lockedUntil" IS NULL OR "lockedUntil"<now())`,[organizationId,authUserId]).catch(()=>{})
+    }
+  })
+}
 export async function GET() {
   const workspace = await getWorkspaceSession()
   if (!workspace) return NextResponse.json({ error: 'Sign in to your workspace.' }, { status: 401 })
@@ -10,7 +24,9 @@ export async function GET() {
   const row = (await pool.query(`SELECT "enabled","location","locations","targetContact","dailyTarget",
     CASE WHEN "day"=CURRENT_DATE THEN "addedToday" ELSE 0 END AS "addedToday",
     CASE WHEN "day"=CURRENT_DATE THEN "runsToday" ELSE 0 END AS "runsToday",
-    "totalAdded","lastRunAt","nextRunAt","lastMessage","progress",("lockedUntil">now()) AS "running"
+    "totalAdded","lastRunAt","nextRunAt","lastMessage","progress",COALESCE("lockedUntil">now(),false) AS "running",
+    ("enabled" AND "nextRunAt"<now()-interval '5 minutes' AND ("lockedUntil" IS NULL OR "lockedUntil"<now())
+      AND ("day"<>CURRENT_DATE OR ("runsToday"<30 AND "addedToday"<"dailyTarget"))) AS "schedulerDelayed"
     FROM "ProspectDiscovery" WHERE "organizationId"=$1 AND "authUserId"=$2`, [organization.id,user.id])).rows[0]
   const form = (await pool.query(`SELECT "form" FROM "ProspectingPreference" WHERE "organizationId"=$1 AND "authUserId"=$2`, [organization.id,user.id])).rows[0]?.form
   const discovery = row ? { ...row, locations: row.locations?.length ? row.locations : row.location ? [row.location] : [] } : { enabled: false, location: form?.location || '', locations: form?.location ? [form.location] : [], targetContact: form?.targetContact || '', dailyTarget: 50, addedToday: 0, totalAdded: 0 }
@@ -21,6 +37,20 @@ export async function POST(request: Request) {
   if (!workspace) return NextResponse.json({ error: 'Sign in to your workspace.' }, { status: 401 })
   if (request.headers.get('origin') !== new URL(request.url).origin) return NextResponse.json({ error: 'Invalid request origin.' }, { status: 403 })
   const body = await request.json().catch(() => ({}))
+  if (body.action === 'run') {
+    if (!process.env.OPENAI_API_KEY) return NextResponse.json({error:'Web research is not configured.'},{status:503})
+    // Respect saved schedules, leases, pause state and daily limits. This is not
+    // a forced retry: repeated clicks cannot bypass the worker's due check.
+    const row=(await pool.query(`SELECT "enabled","nextRunAt"<=now() AS due,
+      COALESCE("lockedUntil">now(),false) AS running,
+      ("day"=CURRENT_DATE AND ("runsToday">=30 OR "addedToday">="dailyTarget")) AS limited
+      FROM "ProspectDiscovery" WHERE "organizationId"=$1 AND "authUserId"=$2`,[workspace.organization.id,workspace.user.id])).rows[0]
+    if(!row?.enabled) return NextResponse.json({error:'Enable automatic discovery before starting a search.'},{status:409})
+    if(row.running) return NextResponse.json({ok:true,message:'A search is already running.'})
+    if(row.limited || !row.due) return NextResponse.json({error:row.limited?'Today’s discovery limit has been reached.':'The next search is not due yet. See the scheduled time below.'},{status:409})
+    startDiscovery(workspace.organization.id,workspace.user.id)
+    return NextResponse.json({ok:true,message:'Starting discovery. Activity will update shortly.'},{status:202})
+  }
   if (body.action === 'pause') {
     await pool.query(`UPDATE "ProspectDiscovery" SET "enabled"=false,"leaseId"=NULL,"lockedUntil"=NULL,
       "progress"='{}'::jsonb,"lastMessage"='Automatic prospecting paused.'
@@ -49,5 +79,6 @@ export async function POST(request: Request) {
     "enabled"=$3,"location"=$4,"targetContact"=$5,"dailyTarget"=$6,"leaseId"=NULL,"lockedUntil"=NULL,"progress"='{}'::jsonb,
     "locations"=$7,"nextRunAt"=now(),"lastMessage"=CASE WHEN $3 THEN 'Waiting for the scheduler.' ELSE 'Automatic discovery paused.' END`,
   [organization.id,user.id,body.enabled,location,targetContact,body.dailyTarget,locations])
-  return NextResponse.json({ ok: true })
+  if(body.enabled) startDiscovery(organization.id,user.id)
+  return NextResponse.json({ ok: true, message:body.enabled?'Settings saved. Starting discovery.':'Automatic discovery paused.' })
 }

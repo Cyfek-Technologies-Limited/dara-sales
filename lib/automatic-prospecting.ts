@@ -2,13 +2,14 @@ import { pool } from '@/lib/db'
 import { researchProspects, type ResearchProgress } from '@/lib/prospect-research'
 
 // Each scheduler tick claims one small batch. No request searches 100 companies at once.
-export async function processProspectDiscovery() {
+export async function processProspectDiscovery(scope?: { organizationId: string; authUserId: string }) {
   if (!process.env.OPENAI_API_KEY) return { state: 'not-configured' }
   const leaseId = crypto.randomUUID()
   const job = (await pool.query(`WITH due AS (
     SELECT d."organizationId", d."authUserId" FROM "ProspectDiscovery" d
     JOIN "OrganizationMember" m ON m."organizationId"=d."organizationId" AND m."authUserId"=d."authUserId"
     WHERE d."enabled" AND m."status"='ACTIVE' AND m."role" IN ('ADMIN','STAFF')
+      AND ($2::text IS NULL OR (d."organizationId"=$2 AND d."authUserId"=$3))
       AND d."nextRunAt" <= now() AND (d."lockedUntil" IS NULL OR d."lockedUntil" < now())
       AND (d."day" <> CURRENT_DATE OR (d."addedToday" < d."dailyTarget" AND d."runsToday" < 30))
     ORDER BY d."nextRunAt" FOR UPDATE OF d SKIP LOCKED LIMIT 1
@@ -16,7 +17,7 @@ export async function processProspectDiscovery() {
     "addedToday"=CASE WHEN "day"=CURRENT_DATE THEN "addedToday" ELSE 0 END,
     "runsToday"=CASE WHEN "day"=CURRENT_DATE THEN "runsToday"+1 ELSE 1 END,
     "day"=CURRENT_DATE, "lastRunAt"=now(), "progress"='{"phase":"SEARCHING","message":"Preparing the next industry search."}'::jsonb
-    FROM due WHERE d."organizationId"=due."organizationId" AND d."authUserId"=due."authUserId" RETURNING d.*`, [leaseId])).rows[0]
+    FROM due WHERE d."organizationId"=due."organizationId" AND d."authUserId"=due."authUserId" RETURNING d.*`, [leaseId,scope?.organizationId || null,scope?.authUserId || null])).rows[0]
   if (!job) return { state: 'idle' }
   let added = 0, updated = 0
   let message = ''
@@ -49,7 +50,7 @@ export async function processProspectDiscovery() {
     { organizationId: job.organizationId, role: 'STAFF', industryIds: categories.map((c: { industryId: string }) => c.industryId) },
     `\nAlready saved businesses to exclude: ${JSON.stringify(existing.map((r: { businessName: string }) => r.businessName))}. Search for different businesses; vary search terms and locality within the requested location. Batch number ${job.categoryCursor + 1}.`, report)
     const data = await response.json()
-    if (!response.ok) throw new Error(data.code ? `Research failed (${data.code}).` : 'Research provider could not complete this batch.')
+    if (!response.ok) throw new Error(data.code ? `Research failed (${data.code}). ${typeof data.error==='string'?data.error:''}`.trim() : 'Research provider could not complete this batch.')
     await report({ phase: 'SAVING', message: 'Removing duplicates and saving prospects to your pipeline.', total: data.businesses?.length || 0 })
     const client = await pool.connect()
     try {

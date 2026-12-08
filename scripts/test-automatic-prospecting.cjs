@@ -4,7 +4,7 @@ const fs = require('node:fs')
 const vm = require('node:vm')
 const ts = require('typescript')
 
-async function scenario({ remaining = 50, revoked = false, providerFailure = false, locations, cursor = 0, categoryCount = 1 } = {}) {
+async function scenario({ remaining = 50, revoked = false, providerFailure = false, locations, cursor = 0, categoryCount = 1, scope } = {}) {
   const queries = [], inserts = [], updates = []
   const job = { organizationId: 'org', authUserId: 'staff', categoryCursor: cursor, location: 'Lagos', locations, dailyTarget: 50, addedToday: 50 - remaining }
   let searched
@@ -34,7 +34,7 @@ async function scenario({ remaining = 50, revoked = false, providerFailure = fal
   const module = { exports: {} }
   const source = ts.transpileModule(fs.readFileSync('lib/automatic-prospecting.ts','utf8'), { compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022} }).outputText
   vm.runInNewContext(source, { module,exports:module.exports,require(name) { if(name==='@/lib/db')return {pool};if(name==='@/lib/prospect-research')return {researchProspects};throw Error(name) },process:{env:{OPENAI_API_KEY:'offline-fixture'}},crypto:require('node:crypto').webcrypto,URL,console:{error() {}} })
-  const result = await module.exports.processProspectDiscovery()
+  const result = await module.exports.processProspectDiscovery(scope)
   return { result,queries,inserts,updates,searched }
 }
 
@@ -69,5 +69,9 @@ async function scenario({ remaining = 50, revoked = false, providerFailure = fal
     {location:'Lagos',category:'category1'},{location:'Abuja',category:'category1'},{location:'Ibadan',category:'category1'},
   ])
   assert.deepEqual((await scenario({locations:['Lagos','Abuja','Ibadan'],cursor:6,categoryCount:2})).searched,pairs[0])
+  const scoped=await scenario({scope:{organizationId:'org',authUserId:'staff'}})
+  const claim=scoped.queries.find(q=>q.sql.startsWith('WITH due'))
+  assert.equal(claim.values[1],'org');assert.equal(claim.values[2],'staff')
+  assert.ok(claim.sql.includes('d."organizationId"=$2 AND d."authUserId"=$3'))
   console.log('Passed: staff ownership, duplicate privacy, contact requirement, daily cap, revoked assignments, research retry.')
 })().catch(error=>{console.error(error);process.exitCode=1})

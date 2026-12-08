@@ -16,13 +16,18 @@ export async function GET(request: Request) {
   // Check scheduler authentication without sending or changing queue records.
   if (new URL(request.url).searchParams.get('check') === '1') return NextResponse.json({ ok: true, mode: 'connection-check' }, { headers })
   try {
-    // Keep long web research out of the scheduler's response timeout. Next's
-    // after() retains the invocation; durable leases recover interrupted work.
+    // Acknowledge the scheduler promptly. Each worker reports its own outcome;
+    // an SMTP failure must not prevent subsequent discovery scheduler ticks.
     after(async () => {
-      try { await processProspectDiscovery() }
-      catch (error) { console.error('[prospecting] Scheduled discovery failed', { code: (error as { code?: string })?.code || 'UNEXPECTED_ERROR' }) }
+      const outcomes=await Promise.allSettled([
+        Promise.resolve().then(()=>processEmailQueue()),
+        Promise.resolve().then(()=>processProspectDiscovery()),
+      ])
+      outcomes.forEach((outcome,index)=>{
+        if(outcome.status==='rejected') console.error(index===0?'[email] Scheduled queue processing failed':'[prospecting] Scheduled discovery failed', {code:outcome.reason?.code || 'UNEXPECTED_ERROR'})
+      })
     })
-    return NextResponse.json({ ok: true, processed: await processEmailQueue(), discovery: 'scheduled' }, { headers })
+    return NextResponse.json({ ok: true, email: 'scheduled', discovery: 'scheduled' }, { status:202,headers })
   }
   catch (error) {
     console.error('[email] Scheduled queue processing failed', { code: (error as { code?: string })?.code || 'UNEXPECTED_ERROR' })

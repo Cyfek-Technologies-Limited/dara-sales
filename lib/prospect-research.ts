@@ -111,7 +111,17 @@ Also research the appropriate publicly listed business contact (for example proc
           ? result.error.message.replace(/sk-[a-zA-Z0-9_-]+/g, '[redacted]')
           : undefined,
       })
-      return NextResponse.json({ error: 'Web search could not complete. Check the configured OpenAI model and API access, then try again.' }, { status: 502 })
+      const providerCode=result.error?.code
+      const failure=providerCode==='expired_secret_key'
+        ? {code:'SEARCH_API_KEY_EXPIRED',error:'The configured OpenAI API key has expired. Replace OPENAI_API_KEY in the server environment and redeploy.'}
+        : response.status===401
+          ? {code:'SEARCH_API_KEY_INVALID',error:'The configured OpenAI API key was rejected. Check OPENAI_API_KEY in the server environment and redeploy.'}
+          : providerCode==='insufficient_quota'
+            ? {code:'SEARCH_QUOTA_EXCEEDED',error:'The OpenAI project has no available API credits. Check its billing and project limits.'}
+            : response.status===429
+              ? {code:'SEARCH_RATE_LIMITED',error:'The research service is rate limited. Discovery will retry later.'}
+              : {code:'SEARCH_PROVIDER_ERROR',error:'Web search could not complete. Check the configured OpenAI model and API access, then try again.'}
+      return NextResponse.json(failure, { status: response.status===429?429:502 })
     }
     phase = 'parse'
     const outputItems = Array.isArray(result.output) ? result.output : []
