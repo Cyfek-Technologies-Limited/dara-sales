@@ -1,7 +1,8 @@
 'use client'
 
 import Link from 'next/link'
-import { ArrowRight, ArrowUpRight, BarChart3, Check, CheckCircle2, Layers3, Radar, Users } from 'lucide-react'
+import Image from 'next/image'
+import { ArrowRight, ArrowUpRight, BarChart3, Check, CheckCircle2, Layers3, Mail, Radar, Users } from 'lucide-react'
 import styles from './home-page.module.css'
 
 const capabilities = [
@@ -25,79 +26,26 @@ const questions = [
 export default function LandingPage() {
   return <main className={styles.landingPage}>
     <a href="#main-content" className={styles.skipLink}>Skip to content</a>
-    <section
-        id="main-content"
-        // aria-label="Dara business management"
-        className={styles.originalHero + " relative h-screen mx-auto flex min-h-[min(900px,94vh)] w-full flex-col overflow-hidden bg-[#06101c] bg-cover lg:bg-left text-white lg:bg-[length:80%_auto] lg:bg-right lg:bg-no-repeat"}
-        style={{ backgroundImage: "url('/dara-team-banner.png')" }}
-      >
-        {/* <div aria-hidden="true" className="absolute inset-0 bg-[#06101c]/35" /> */}
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-r from-[#06101c]/45 via-[#06101c]/10 to-[#06101c]/30"
-        />
-        <div
-          aria-hidden="true"
-          className="absolute inset-y-0 left-[10%] hidden w-[35%] bg-gradient-to-r from-[#06101c] via-[#06101c]/80 to-transparent lg:block"
-        />
-        <header className="relative z-20 flex h-24 shrink-0 items-center justify-between px-6 sm:h-28 sm:px-[7.5%]">
-          <nav className="flex items-center gap-5 text-sm text-white/90 sm:gap-10 sm:text-lg lg:gap-14">
-            <a href="#main-content" className="transition hover:text-white">
-              Home
-            </a>
-            <a href="#why-dara" className="transition hover:text-white">
-              Team
-            </a>
-            <a href="#footer" className="transition hover:text-white">
-              Contacts
-            </a>
-            <Link
-              href="/sign-up"
-              className="font-semibold text-white transition hover:text-white/75"
-            >
-              Join
-            </Link>
-          </nav>
-          <div className="flex items-center gap-4 sm:gap-8">
-            <a
-              href="#how-it-works"
-              className="hidden text-sm text-white/90 transition hover:text-white sm:inline lg:text-lg"
-            >
-              Company
-            </a>
-            <a
-              href="#footer"
-              aria-label="More site links"
-              className="flex size-10 flex-col items-center justify-center gap-1.5 rounded-lg transition hover:bg-white/10"
-            >
-              <span className="h-1 w-7 rounded-full bg-[#8ec5ff]" />
-              <span className="h-1 w-7 rounded-full bg-[#8ec5ff]" />
-              <span className="h-1 w-7 rounded-full bg-[#8ec5ff]" />
-            </a>
-          </div>
-        </header>
-
-        <div className={styles.originalHeroContent + " relative z-10 flex flex-1 items-center px-6 sm:px-[7.5%]"}>
-          <div className={styles.originalHeroCopy}>
-            <h1 className={styles.originalHeroTitle}>
-              <span>Find the right businesses.</span>
-              <span>Turn prospects into clients.</span>
-            </h1>
-            <p className={styles.originalHeroDescription}>
-              Tell Dara what you sell and where you want to grow. Use AI to
-              discover relevant businesses and publicly listed contact details,
-              save prospects, and track your team&apos;s outreach from first contact
-              to client. See which industries bring results, all in one workspace.
-            </p>
-            <Link
-              href="/sign-up"
-              className="mt-8 inline-flex min-w-[190px] items-center justify-center rounded-full border-[3px] border-white px-8 py-3.5 text-sm font-bold tracking-wide text-white transition hover:bg-white hover:text-[#2638b8] sm:mt-10 sm:min-w-[230px] sm:py-4 sm:text-lg"
-            >
-              GET STARTED
-            </Link>
-          </div>
-        </div>
-      </section>
+    <section id="main-content" className={styles.photoHero} aria-label="Find your next customer with Dara">
+      <Image src="/dara-hero-office.png" alt="A smiling professional working at her desk in a modern office" fill preload sizes="100vw" className={styles.heroPhoto} />
+      <div className={styles.photoShade} aria-hidden="true" />
+      <header className={styles.floatingNav}>
+        <Link href="/" className={styles.heroBrand} aria-label="Dara home">Dara<span>.</span></Link>
+        <nav className={styles.heroNavLinks} aria-label="Main navigation"><a href="#product">Features</a><a href="#how-it-works">How it works</a><a href="#why-dara">Why Dara</a><Link href="/pricing">Pricing</Link><a href="#faq">FAQs</a></nav>
+        <div className={styles.heroNavActions}><Link href="/sign-in" className={styles.heroSignIn}>Sign in</Link><Link href="/sign-up" className={styles.yellowNavButton}>Get started<ArrowUpRight size={14} /></Link></div>
+        <details className={styles.heroMobileMenu}><summary aria-label="Open navigation"><span /><span /><span /></summary><nav aria-label="Mobile navigation"><a href="#product">Features</a><a href="#how-it-works">How it works</a><a href="#why-dara">Why Dara</a><Link href="/pricing">Pricing</Link><a href="#faq">FAQs</a><Link href="/sign-in">Sign in</Link></nav></details>
+      </header>
+      <div className={styles.photoHeroContent}>
+        <span className={styles.heroTag}><span />AI-powered prospecting</span>
+        <h1>Find the right businesses.<br />Grow your next opportunity.</h1>
+        <p>Discover potential customers, connect with the right people, and keep your sales moving. From the first search to your next client, do it all with Dara.</p>
+        <div className={styles.photoHeroActions}><Link href="/sign-up" className={styles.yellowHeroButton}>Get started<ArrowUpRight size={17} /></Link><a href="#how-it-works" className={styles.heroHowButton}>How it works<ArrowRight size={16} /></a></div>
+      </div>
+      <div className={styles.photoHeroBottom}>
+        <div className={styles.heroHighlights}><span><Radar size={18} />Discover businesses</span><span><Mail size={18} />Automate outreach</span><span><Users size={18} />Work as a team</span></div>
+        <a href="#product" className={styles.heroNote}><span className={styles.heroNoteIcon}><Radar size={22} /></span><strong>Your next client starts here.</strong><span>Find. Connect. Follow through.</span><ArrowUpRight size={17} className={styles.heroNoteArrow} /></a>
+      </div>
+    </section>
 
     <div className={styles.journeyBand}><div className={styles.journeyInner}><p>FROM OPPORTUNITY<br /><strong>TO A CLEAR NEXT STEP.</strong></p><div>{['Discover businesses','Save your prospects','Record outreach','Track client wins'].map((item,index) => <span key={item}>{index > 0 && <ArrowRight size={15} aria-hidden="true" />}<span>{item}</span></span>)}</div></div></div>
 
