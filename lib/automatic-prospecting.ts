@@ -8,7 +8,7 @@ export async function processProspectDiscovery(scope?: { organizationId: string;
   const job = (await pool.query(`WITH due AS (
     SELECT d."organizationId", d."authUserId" FROM "ProspectDiscovery" d
     JOIN "OrganizationMember" m ON m."organizationId"=d."organizationId" AND m."authUserId"=d."authUserId"
-    WHERE d."enabled" AND m."status"='ACTIVE' AND m."role" IN ('ADMIN','STAFF')
+    WHERE d."enabled" AND m."status"='ACTIVE' AND m."role" IN ('ADMIN','STAFF') AND NOT m."automationPaused"
       AND ($2::text IS NULL OR (d."organizationId"=$2 AND d."authUserId"=$3))
       AND d."nextRunAt" <= now() AND (d."lockedUntil" IS NULL OR d."lockedUntil" < now())
       AND (d."day" <> CURRENT_DATE OR (d."addedToday" < d."dailyTarget" AND d."runsToday" < 30))
@@ -23,13 +23,15 @@ export async function processProspectDiscovery(scope?: { organizationId: string;
   let message = ''
   let activeLocation = ''
   const report = async (progress: ResearchProgress) => {
-    await pool.query(`UPDATE "ProspectDiscovery" SET "progress"=$4::jsonb
-      WHERE "organizationId"=$1 AND "authUserId"=$2 AND "leaseId"=$3 AND "enabled" AND "lockedUntil">now()`,
+    const result=await pool.query(`UPDATE "ProspectDiscovery" SET "progress"=$4::jsonb
+      WHERE "organizationId"=$1 AND "authUserId"=$2 AND "leaseId"=$3 AND "enabled" AND "lockedUntil">now()
+      AND EXISTS (SELECT 1 FROM "OrganizationMember" m WHERE m."organizationId"=$1 AND m."authUserId"=$2 AND m."status"='ACTIVE' AND NOT m."automationPaused")`,
     [job.organizationId,job.authUserId,leaseId,JSON.stringify({ ...progress, location: activeLocation })])
+    if(!result.rowCount) throw new Error('Discovery paused or superseded.')
   }
   try {
     const member = (await pool.query(`SELECT "role", "industryId", "industryIds" FROM "OrganizationMember"
-      WHERE "organizationId"=$1 AND "authUserId"=$2 AND "status"='ACTIVE'`, [job.organizationId, job.authUserId])).rows[0]
+      WHERE "organizationId"=$1 AND "authUserId"=$2 AND "status"='ACTIVE' AND NOT "automationPaused"`, [job.organizationId, job.authUserId])).rows[0]
     if (!member) throw new Error('Membership is no longer active.')
     const assigned = member.industryIds?.length ? member.industryIds : member.industryId ? [member.industryId] : []
     const categories = (await pool.query(`SELECT c."id", i."id" AS "industryId", i."name" AS "industry"
@@ -59,7 +61,7 @@ export async function processProspectDiscovery(scope?: { organizationId: string;
       const current = (await client.query(`SELECT d.*,m."role",m."industryId",m."industryIds" FROM "ProspectDiscovery" d
         JOIN "OrganizationMember" m ON m."organizationId"=d."organizationId" AND m."authUserId"=d."authUserId"
         WHERE d."organizationId"=$1 AND d."authUserId"=$2 AND d."leaseId"=$3 AND d."enabled"
-        AND d."lockedUntil">now() AND m."status"='ACTIVE' FOR UPDATE OF d`, [job.organizationId, job.authUserId, leaseId])).rows[0]
+        AND d."lockedUntil">now() AND m."status"='ACTIVE' AND NOT m."automationPaused" FOR UPDATE OF d`, [job.organizationId, job.authUserId, leaseId])).rows[0]
       const currentAssignments = current?.industryIds?.length ? current.industryIds : current?.industryId ? [current.industryId] : []
       if (!current || (current.role !== 'ADMIN' && !currentAssignments.includes(category.industryId))) throw new Error('Discovery paused or industry assignment changed.')
       await client.query('SELECT "id" FROM "Organization" WHERE "id"=$1 FOR UPDATE', [job.organizationId])

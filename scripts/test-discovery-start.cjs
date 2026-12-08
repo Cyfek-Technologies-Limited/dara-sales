@@ -1,8 +1,9 @@
 // Offline request regression tests: no real searches, email sends or DB writes.
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),ts=require('typescript')
-let callbacks=[],queries=[],runs=[],state={enabled:true,due:true,running:false,limited:false}
+let callbacks=[],queries=[],runs=[],state={enabled:true,due:true,running:false,limited:false},cronWork={email:true,discovery:true}
 const pool={query:async(sql,args)=>{
   queries.push({sql,args})
+  if(sql.includes('AS discovery,'))return {rows:[cronWork]}
   if(sql.includes('SELECT "enabled","nextRunAt"'))return {rows:[state]}
   if(sql.includes('FROM "IndustryCategory"'))return {rows:[{id:'category',industryId:'industry',name:'Manufacturing',industryName:'Manufacturing'}]}
   return {rows:[]}
@@ -16,6 +17,7 @@ function compile(file,imports,extras={}){
 const route=compile('app/api/admin/prospecting/automation/route.ts',name=>{
   if(name==='next/server')return {NextResponse:{json:(body,options)=>new Response(JSON.stringify(body),options)},after:callback=>callbacks.push(callback)}
   if(name==='@/lib/db')return {pool}
+  if(name==='@/lib/account-automation')return {accountPausedMessage:'Account paused.'}
   if(name==='@/lib/admin-session')return {getWorkspaceSession:async()=>({organization:{id:'org',role:'ADMIN'},user:{id:'user'}})}
   if(name==='@/lib/automatic-prospecting')return {processProspectDiscovery:async scope=>runs.push(scope)}
   throw Error(name)
@@ -44,6 +46,7 @@ const request=(body,origin='https://dara.test')=>new Request('https://dara.test/
   const research=compile('lib/prospect-research.ts',name=>{
     if(name==='next/server')return {NextResponse:{json:(body,options)=>new Response(JSON.stringify(body),options)}}
     if(name==='@/lib/db')return {pool}
+    if(name==='@/lib/account-automation')return {emailLeadAccountEligible:()=> 'TRUE'}
     if(name==='@/lib/business-search-output')return {BusinessSearchOutputError:class extends Error{}}
     return {}
   },{fetch:async()=>({ok:false,status:httpStatus,headers:new Headers(),json:async()=>({error:{code:errorCode}})})})
@@ -56,6 +59,8 @@ const request=(body,origin='https://dara.test')=>new Request('https://dara.test/
   let cronCallback,discoveryCalls=0,emailCalls=0
   const cron=compile('app/api/cron/email-outreach/route.ts',name=>{
     if(name==='node:crypto')return require(name)
+    if(name==='@/lib/db')return {pool}
+    if(name==='@/lib/account-automation')return {emailLeadAccountEligible:()=> 'TRUE'}
     if(name==='next/server')return {NextResponse:{json:(body,options)=>new Response(JSON.stringify(body),options)},after:callback=>{cronCallback=callback}}
     if(name==='@/lib/email-outreach')return {processEmailQueue:async()=>{emailCalls++;throw Error('SMTP fixture failure')}}
     if(name==='@/lib/automatic-prospecting')return {processProspectDiscovery:async()=>{discoveryCalls++}}
@@ -70,5 +75,8 @@ const request=(body,origin='https://dara.test')=>new Request('https://dara.test/
   assert.equal(emailCalls,0)
   await cronCallback()
   assert.equal(emailCalls,1);assert.equal(discoveryCalls,1)
+  cronCallback=undefined;cronWork={email:false,discovery:false}
+  assert.equal((await cron.GET(cronRequest(false))).status,200)
+  assert.equal(cronCallback,undefined)
   console.log('Passed: immediate start, user/workspace scope, due/lease/budget checks, pause, origin validation and actionable credential errors.')
 })().catch(error=>{console.error(error);process.exitCode=1})

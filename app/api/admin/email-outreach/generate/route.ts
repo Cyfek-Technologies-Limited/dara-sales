@@ -1,3 +1,4 @@
+import { accountPausedMessage } from '@/lib/account-automation'
 import { NextResponse } from 'next/server'
 import { getWorkspaceSession } from '@/lib/admin-session'
 import { pool } from '@/lib/db'
@@ -8,6 +9,7 @@ export const maxDuration = 60
 export async function POST(request: Request) {
   const admin = await getWorkspaceSession()
   if (!admin) return NextResponse.json({ error: 'Sign in as an active workspace member.' }, { status: 401 })
+  if (admin.organization.automationPaused) return NextResponse.json({ error: accountPausedMessage, code: 'ACCOUNT_PAUSED' }, { status: 409 })
   if (request.headers.get('origin') !== new URL(request.url).origin) return NextResponse.json({ error: 'Invalid request origin.' }, { status: 403 })
   if (!process.env.OPENAI_API_KEY) return NextResponse.json({ error: 'AI email drafting is not configured by the platform administrator yet.' }, { status: 503 })
   const body = await request.json().catch(() => null)

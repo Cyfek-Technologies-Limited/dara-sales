@@ -19,3 +19,13 @@ Enabling or saving an enabled discovery configuration starts a scoped batch usin
 A batch more than five minutes overdue without an active lease is flagged as schedulerDelayed. This is a missed-work signal, not proof that scheduler credentials are incorrect. A successful cron ?check=1 response proves authentication only, not that an external service is making recurring calls. In cron-job.org, verify the job is enabled, scheduled every minute, and has recent successful History entries for the production /api/cron/email-outreach URL with its existing Authorization Bearer header. API credentials and CRON_SECRET are independent.
 
 Provider errors now distinguish expired/rejected OpenAI credentials, exhausted credits and rate limits. Replace an expired OPENAI_API_KEY in the local environment and production deployment as applicable, redeploy, and save discovery settings to retry. Do not paste keys into activity messages or logs.
+
+## Account automation pause
+
+The dashboard header has Pause account / Resume account. The state is stored on the active OrganizationMember, so it survives sign-out and applies only to that user in that workspace. Pausing blocks new AI industry suggestions, business research, contact enrichment and email drafting, as well as discovery run/enable and email activate/process/retry actions. Saved prospects and messages remain accessible.
+
+A pause invalidates the member's discovery lease without changing their individual discovery enable setting or the shared campaign's approval. Workers check membership pause state when claiming and saving; progress checkpoints stop further research work after a pause. Already-dispatched external requests may complete. Resuming restarts only previously enabled discovery and makes previously eligible queued email jobs eligible again. Separately paused campaigns remain paused.
+
+Email jobs owned by a paused member are excluded at enqueue, organization selection, job claim and immediately before SMTP dispatch. If the account pauses after a claim but before dispatch, the job goes back to QUEUED without consuming a delivery attempt. Unassigned prospects require at least one active, unpaused administrator. Other unpaused teammates continue operating normally.
+
+The shared cron endpoint performs a lightweight due-work check for eligible discovery and email work and starts only the workers needed. With no eligible work, including when all accounts are paused, it returns idle without starting either worker. The external recurring cron request is shared across accounts and remains configured; a per-user pause does not disable other users' scheduling.

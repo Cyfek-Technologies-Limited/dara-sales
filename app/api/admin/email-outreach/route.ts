@@ -8,6 +8,7 @@ import { getEmailServerConfig, processEmailQueue, queueSavedLeads, SmtpError } f
 import { activateOrganizationCampaign, pauseOrganizationCampaign } from '@/lib/email-campaigns'
 import { smtpReady } from '@/lib/smtp-mailbox'
 import { cleanProspectingDraft } from '@/lib/prospecting-draft'
+import { accountPausedMessage } from '@/lib/account-automation'
 
 export const maxDuration = 120
 
@@ -31,7 +32,7 @@ export async function GET() {
     // Never return credentials, environment values or campaign routing to clients.
     const saved = cleanProspectingDraft(preferences.rows[0]?.form)
     const businessDescription = saved.offering || (/^(https?:\/\/|www\.)|^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(saved.businessInput.trim()) ? '' : saved.businessInput)
-    return NextResponse.json({ businessDescription, mailboxConnectionAvailable: smtpReady(), automation: { configured: Boolean(config), enabled: Boolean(config?.enabled) }, profile: profile.rows[0] ? { ...profile.rows[0], attachments: attachmentMetadata(profile.rows[0].attachments || []) } : null, senders: senders.rows, industries: industries.rows, jobs: jobs.rows, counts: counts.rows }, { headers: { 'Cache-Control': 'no-store' } })
+    return NextResponse.json({ businessDescription, accountPaused:Boolean(admin.organization.automationPaused), mailboxConnectionAvailable: smtpReady(), automation: { configured: Boolean(config), enabled: !admin.organization.automationPaused && Boolean(config?.enabled) }, profile: profile.rows[0] ? { ...profile.rows[0], attachments: attachmentMetadata(profile.rows[0].attachments || []) } : null, senders: senders.rows, industries: industries.rows, jobs: jobs.rows, counts: counts.rows }, { headers: { 'Cache-Control': 'no-store' } })
   } catch {
     return NextResponse.json({ error: 'Outreach activity is temporarily unavailable. Please try again shortly.' }, { status: 503 })
   }
@@ -76,6 +77,7 @@ export async function POST(request: Request) {
   if (request.headers.get('origin') !== new URL(request.url).origin) return NextResponse.json({ error: 'Invalid request origin.' }, { status: 403 })
   if (Number(request.headers.get('content-length')) > 3 * 1024 * 1024) return NextResponse.json({ error: 'Attachments must total no more than 2 MB.' }, { status: 413 })
   const body = await request.json().catch(() => ({}))
+  if(admin.organization.automationPaused && ['activate','process','retry'].includes(body.action)) return NextResponse.json({error:accountPausedMessage,code:'ACCOUNT_PAUSED'},{status:409})
   const id = admin.organization.id
   const ownerId = admin.organization.role === 'STAFF' ? admin.user.id : null
   try {

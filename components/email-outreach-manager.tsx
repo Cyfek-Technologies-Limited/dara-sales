@@ -8,6 +8,7 @@ import OutreachContactDirectory from '@/components/outreach-contact-directory'
 type Attachment = { id?: string; name: string; type: string; size: number; content?: string }
 
 type Data = {
+  accountPaused: boolean
   businessDescription: string
   mailboxConnectionAvailable: boolean
   automation: { configured: boolean; enabled: boolean }
@@ -54,7 +55,9 @@ export default function EmailOutreachManager() {
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') load().catch(() => {})
     }, 20000)
-    return () => clearInterval(timer)
+    const accountChanged=()=>{void load().then(()=>setActivityVersion(value=>value+1)).catch(()=>{})}
+    window.addEventListener('dara-account-automation-changed',accountChanged)
+    return () => {clearInterval(timer);window.removeEventListener('dara-account-automation-changed',accountChanged)}
   }, [load])
 
   async function generateEmail() {
@@ -133,6 +136,7 @@ export default function EmailOutreachManager() {
   }
   function saveMessage(event: FormEvent) { event.preventDefault(); void updateOutreach('save') }
   const sendingRequirements = [
+    ...(data?.accountPaused ? [{ text: 'Resume your account automation before sending emails.', target: 'account-automation-control' }] : []),
     ...(!data ? [{ text: 'Wait for your outreach settings to load. If loading failed, refresh the page.', target: 'outreach-message' }] : []),
     ...(data && !data.senders.length ? [{ text: 'Connect a business mailbox above before sending.', target: 'outreach-mailbox' }]
       : data && !data.senders.some(sender => sender.id === profile.senderId) ? [{ text: 'Choose a connected business email in Send from.', target: 'outreach-sender' }] : []),
@@ -145,10 +149,11 @@ export default function EmailOutreachManager() {
   return <div className="space-y-6 text-[#0b1f3a]">
     <header><p className="text-xs font-bold uppercase tracking-widest text-[#8a509b]">Your outreach, on autopilot</p><h1 className="mt-2 text-3xl font-bold">Email outreach</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Save your prospects. Once automation is active, contacts with an email address join your outreach automatically, including unassigned prospects.</p></header>
     <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-300 bg-white p-5" aria-label="Automatic emailing controls">
-      <div><h2 className="font-semibold">Automatic emailing <span className={`ml-2 rounded-full px-2 py-1 text-xs ${data?.profile?.enabled?'bg-emerald-50 text-emerald-800':'bg-slate-100 text-slate-600'}`}>{!data?'Loading…':data.profile?.enabled?'Active':'Paused'}</span></h2><p className="mt-2 text-xs text-slate-600">Pausing stops new sends for this organization. Prospect discovery continues independently. An email already being sent may still finish.</p></div>
+      <div><h2 className="font-semibold">Automatic emailing <span className={`ml-2 rounded-full px-2 py-1 text-xs ${data?.profile?.enabled?'bg-emerald-50 text-emerald-800':'bg-slate-100 text-slate-600'}`}>{!data?'Loading…':data.accountPaused?'Account paused':data.profile?.enabled?'Active':'Paused'}</span></h2><p className="mt-2 text-xs text-slate-600">Pausing stops new sends for this organization. Prospect discovery continues independently. An email already being sent may still finish.</p></div>
       {data?.profile?.enabled && <button type="button" disabled={busy} onClick={()=>void updateOutreach('pause')} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-4 py-3 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50">{pendingAction==='pause'?<LoaderCircle className="size-4 animate-spin"/>:<Pause className="size-4"/>}{pendingAction==='pause'?'Pausing…':'Pause automatic emailing'}</button>}
       {data && !data.profile?.enabled && <p className="text-xs text-slate-600">Review your message below, approve it, then select Start sending emails to resume.</p>}
     </section>
+    {data?.accountPaused && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Your account automation is paused. Your queued emails are kept. Resume your account from the dashboard header to continue.</p>}
     {error && <p role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900">{error}</p>}
     {message && <p role="status" className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900">{message}</p>}
     <OutreachLiveMonitor starting={pendingAction === 'activate'} refreshKey={activityVersion} />
@@ -179,7 +184,7 @@ export default function EmailOutreachManager() {
           <p className="mt-2 text-sm leading-6 text-slate-600">Generate a persuasive subject and message from what your business offers, tailored to the industry selected above.</p>
           <label className="mt-3 block text-sm font-semibold">What does your business offer?<textarea maxLength={2000} value={businessDescription} onChange={event => { setBusinessDescription(event.target.value) }} placeholder="For example: We supply air compressors for industrial equipment, or help brands promote their products through advertising." className={`${field} min-h-24`} /></label>
           <p className="mt-2 text-xs leading-5 text-slate-600">We use your saved AI Prospecting description when available. You can refine it here for this draft. If you only have a website URL, analyze it in AI Prospecting first.</p>
-          <button type="button" disabled={!data || !businessDescription.trim() || generating} onClick={generateEmail} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#0b1f3a] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"><PenLine className="size-4" />{generating ? 'Writing your email...' : profile.subject ? 'Generate another draft' : 'Generate subject and email'}</button>
+          <button type="button" disabled={!data || data.accountPaused || !businessDescription.trim() || generating} onClick={generateEmail} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#0b1f3a] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"><PenLine className="size-4" />{generating ? 'Writing your email...' : profile.subject ? 'Generate another draft' : 'Generate subject and email'}</button>
           {generating && <p role="status" className="mt-3 flex items-center gap-2 text-sm text-[#173b65]"><LoaderCircle className="size-4 animate-spin" />Writing your subject and message. This may take up to a minute.</p>}
           {generationError && <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{generationError}</p>}
 

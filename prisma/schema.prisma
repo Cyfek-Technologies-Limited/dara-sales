@@ -45,6 +45,7 @@ model Organization {
 }
 
 model OrganizationMember {
+  automationPaused Boolean @default(false)
   industryIds    String[]     @default([])
   id             String       @id @default(cuid())
   organizationId String

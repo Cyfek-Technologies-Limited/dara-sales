@@ -1,3 +1,4 @@
+import { accountPausedMessage } from '@/lib/account-automation'
 import { NextResponse } from 'next/server'
 import { getWorkspaceSession } from '@/lib/admin-session'
 import { pool } from '@/lib/db'
@@ -9,6 +10,7 @@ export const maxDuration = 60
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const member = await getWorkspaceSession()
   if (!member) return NextResponse.json({ error: 'Sign in first.' }, { status: 401 })
+  if (member.organization.automationPaused) return NextResponse.json({ error: accountPausedMessage, code: 'ACCOUNT_PAUSED' }, { status: 409 })
   if (request.headers.get('origin') !== new URL(request.url).origin) return NextResponse.json({ error: 'Invalid request origin.' }, { status: 403 })
   const { id } = await params
   const ownerId = member.organization.role === 'STAFF' ? member.user.id : null

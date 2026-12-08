@@ -43,7 +43,7 @@ export async function GET(request: Request) {
     const nextAt = Math.max(Date.now(), limits.lastAttemptAt ? new Date(limits.lastAttemptAt).getTime() + 60000 : 0,
       limits.sentToday >= 30 && limits.firstSentToday ? new Date(limits.firstSentToday).getTime() + 86400000 : 0,
       next.rows[0]?.availableAt ? new Date(next.rows[0].availableAt).getTime() : 0)
-    return NextResponse.json({ enabled: Boolean(automation?.enabled) && automation?.status === 'READY' && smtpReady() && process.env.EMAIL_AUTOMATION_ENABLED !== 'false',
+    return NextResponse.json({ enabled: !admin.organization.automationPaused && Boolean(automation?.enabled) && automation?.status === 'READY' && smtpReady() && process.env.EMAIL_AUTOMATION_ENABLED !== 'false',
       senderEmail: automation?.senderEmail || null, subject: automation?.subject || '', counts: counts.rows,
       jobs: activity.rows, totalRows: activity.rows[0]?.totalRows || 0, page, current: current.rows[0] || null,
       next: next.rows[0] || null, nextSendAt: next.rows.length ? new Date(nextAt).toISOString() : null,

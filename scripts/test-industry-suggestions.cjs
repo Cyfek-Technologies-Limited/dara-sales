@@ -3,6 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const industries=[{id:'saved',name:'Manufacturing'}],history=[],categories=[],calls=[]
 const query=async(sql,args=[])=>{
   calls.push({sql,args})
+  if(sql.startsWith('SELECT "automationPaused"'))return {rows:[{automationPaused:false}]}
   if(sql.includes('SELECT o."id"'))return {rows:[{id:'org'}]}
   if(sql.includes('UNION SELECT "name" FROM "IndustrySuggestionHistory"'))return {rows:[...industries,...history]}
   if(sql.startsWith('SELECT "id","name" FROM "Industry"'))return {rows:[...industries]}

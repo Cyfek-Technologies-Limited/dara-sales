@@ -1,3 +1,4 @@
+import { accountAutomationPaused, accountPausedMessage } from '@/lib/account-automation'
 import { headers } from 'next/headers'
 import { NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
@@ -44,6 +45,7 @@ async function getAdmin() {
 export async function POST(request: Request) {
   const admin = await getAdmin()
   if (!admin) return NextResponse.json({ error: 'Sign in as an active workspace member.' }, { status: 401 })
+  if (await accountAutomationPaused(admin.organizationId,admin.userId)) return NextResponse.json({error:accountPausedMessage,code:'ACCOUNT_PAUSED'},{status:409})
   if (!process.env.OPENAI_API_KEY) return NextResponse.json({ error: 'AI suggestions are not configured. Add OPENAI_API_KEY to the server environment.' }, { status: 503 })
 
   const body = await request.json().catch(() => ({}))

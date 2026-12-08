@@ -1,6 +1,7 @@
 import { optionalSendingAttachments } from '@/lib/email-attachments'
 import { pool } from '@/lib/db'
 import { smtpReady, smtpTransport } from '@/lib/smtp-mailbox'
+import { emailLeadAccountEligible } from '@/lib/account-automation'
 
 export class SmtpError extends Error {}
 export async function getEmailServerConfig(organizationId: string, database: Pick<typeof pool, 'query'> = pool) {
@@ -27,6 +28,7 @@ export async function queueSavedLeads(organizationId?: string, ownerId?: string)
         AND ($2::text IS NULL OR l."ownerId" = $2)
         AND a."campaignId" LIKE 'smtp:%' AND s."smtpPassword" IS NOT NULL AND l."stage" = 'LEAD'
         AND l."contactStatus" IN ('PROSPECT','CONTACTED')
+        AND ${emailLeadAccountEligible('l')}
         AND (a."industryId" IS NULL OR c."industryId" = a."industryId")
         AND LENGTH(TRIM(l."email")) <= 254 AND TRIM(l."email") ~ '^[^[:space:]@]+@[^[:space:]@]+\\.[^[:space:]@]+$'
       ORDER BY l."organizationId", LOWER(TRIM(l."email")), l."createdAt", l."id"
@@ -46,6 +48,7 @@ export async function processEmailQueue(organizationId?: string, ownerId?: strin
   const organizations = (await pool.query(`SELECT a."organizationId" FROM "EmailAutomation" a
     JOIN "EmailSyncJob" j ON j."organizationId" = a."organizationId" AND j."campaignId" = a."campaignId"
     WHERE a."enabled" = TRUE AND a."campaignId" LIKE 'smtp:%' AND j."status" = 'QUEUED' AND j."availableAt" <= NOW()
+    AND EXISTS (SELECT 1 FROM "SalesLead" l WHERE l."id"=j."leadId" AND l."organizationId"=j."organizationId" AND ${emailLeadAccountEligible('l')})
     AND ($1::text IS NULL OR a."organizationId" = $1)
     AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM "SalesLead" l WHERE l."id" = j."leadId" AND l."organizationId" = j."organizationId" AND l."ownerId" = $2))
     AND NOT EXISTS (SELECT 1 FROM "EmailSyncJob" r WHERE r."organizationId" = a."organizationId" AND r."attempts" > 0 AND r."updatedAt" > NOW() - INTERVAL '1 minute')
@@ -72,6 +75,7 @@ export async function processEmailQueue(organizationId?: string, ownerId?: strin
         "lockedUntil" = NOW() + INTERVAL '2 minutes', "updatedAt" = NOW()
         WHERE "id" = (SELECT "id" FROM "EmailSyncJob" WHERE "organizationId" = $1 AND "campaignId" = $2
         AND "status" = 'QUEUED' AND "availableAt" <= NOW()
+        AND EXISTS (SELECT 1 FROM "SalesLead" l WHERE l."id"="EmailSyncJob"."leadId" AND l."organizationId"=$1 AND ${emailLeadAccountEligible('l')})
         AND ($3::text IS NULL OR EXISTS (SELECT 1 FROM "SalesLead" l WHERE l."id" = "EmailSyncJob"."leadId" AND l."organizationId" = $1 AND l."ownerId" = $3))
         ORDER BY "createdAt" LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *`, [organization.organizationId, config.campaignId, ownerId || null])).rows[0]
       if (!job) continue
@@ -81,6 +85,11 @@ export async function processEmailQueue(organizationId?: string, ownerId?: strin
         const lead = (await client.query(`SELECT l.*, c."industryId" AS "leadIndustryId" FROM "SalesLead" l
           LEFT JOIN "IndustryCategory" c ON c."id" = l."industryCategoryId" WHERE l."id" = $1 AND l."organizationId" = $2`, [job.leadId, job.organizationId])).rows[0]
         const suppressed = (await client.query('SELECT 1 FROM "EmailSuppression" WHERE "organizationId" = $1 AND "email" = $2', [job.organizationId, job.email])).rows.length
+        const accountEligible=async()=>Boolean((await client.query(`SELECT l."id" FROM "SalesLead" l WHERE l."id"=$1 AND l."organizationId"=$2
+          AND ($3::text IS NULL OR l."ownerId"=$3) AND ${emailLeadAccountEligible('l')}`,[job.leadId,job.organizationId,ownerId || null])).rows.length)
+        const deferPausedJob=()=>client.query(`UPDATE "EmailSyncJob" SET "status"='QUEUED',"attempts"=GREATEST(0,"attempts"-1),
+          "lockedUntil"=NULL,"lastError"='Account automation paused; waiting to resume.',"updatedAt"=now() WHERE "id"=$1 AND "status"='SENDING'`,[job.id])
+        if(!await accountEligible()) {await deferPausedJob();continue}
         if (suppressed || !lead || lead.stage !== 'LEAD' || !['PROSPECT','CONTACTED'].includes(lead.contactStatus) || lead.email?.trim().toLowerCase() !== job.email || config.industryId && config.industryId !== lead.leadIndustryId) {
           await client.query(`UPDATE "EmailSyncJob" SET "status" = 'SKIPPED', "lockedUntil" = NULL, "updatedAt" = NOW() WHERE "id" = $1`, [job.id]); continue
         }
@@ -91,6 +100,7 @@ export async function processEmailQueue(organizationId?: string, ownerId?: strin
         // Pause/suppression changes made while resolving SMTP take effect before dispatch.
         const current = await getEmailServerConfig(job.organizationId, client)
         const optedOut = (await client.query('SELECT 1 FROM "EmailSuppression" WHERE "organizationId" = $1 AND "email" = $2', [job.organizationId, job.email])).rows.length
+        if(!await accountEligible()) {await deferPausedJob();continue}
         if (!current?.enabled || current.campaignId !== job.campaignId || JSON.stringify(current.attachments || []) !== JSON.stringify(config.attachments || []) || optedOut) {
           await client.query(`UPDATE "EmailSyncJob" SET "status" = 'SKIPPED', "lockedUntil" = NULL WHERE "id" = $1`, [job.id]); continue
         }

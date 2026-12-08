@@ -2,6 +2,7 @@ import { after, NextResponse } from 'next/server'
 import { getWorkspaceSession } from '@/lib/admin-session'
 import { pool } from '@/lib/db'
 import { processProspectDiscovery } from '@/lib/automatic-prospecting'
+import { accountPausedMessage } from '@/lib/account-automation'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -30,13 +31,14 @@ export async function GET() {
     FROM "ProspectDiscovery" WHERE "organizationId"=$1 AND "authUserId"=$2`, [organization.id,user.id])).rows[0]
   const form = (await pool.query(`SELECT "form" FROM "ProspectingPreference" WHERE "organizationId"=$1 AND "authUserId"=$2`, [organization.id,user.id])).rows[0]?.form
   const discovery = row ? { ...row, locations: row.locations?.length ? row.locations : row.location ? [row.location] : [] } : { enabled: false, location: form?.location || '', locations: form?.location ? [form.location] : [], targetContact: form?.targetContact || '', dailyTarget: 50, addedToday: 0, totalAdded: 0 }
-  return NextResponse.json({ discovery, configured: Boolean(process.env.OPENAI_API_KEY), staff: organization.role === 'STAFF' }, { headers: { 'Cache-Control': 'no-store' } })
+  return NextResponse.json({ discovery, accountPaused:Boolean(organization.automationPaused), configured: Boolean(process.env.OPENAI_API_KEY), staff: organization.role === 'STAFF' }, { headers: { 'Cache-Control': 'no-store' } })
 }
 export async function POST(request: Request) {
   const workspace = await getWorkspaceSession()
   if (!workspace) return NextResponse.json({ error: 'Sign in to your workspace.' }, { status: 401 })
   if (request.headers.get('origin') !== new URL(request.url).origin) return NextResponse.json({ error: 'Invalid request origin.' }, { status: 403 })
   const body = await request.json().catch(() => ({}))
+  if(workspace.organization.automationPaused && body.action!=='pause' && body.enabled!==false) return NextResponse.json({error:accountPausedMessage,code:'ACCOUNT_PAUSED'},{status:409})
   if (body.action === 'run') {
     if (!process.env.OPENAI_API_KEY) return NextResponse.json({error:'Web research is not configured.'},{status:503})
     // Respect saved schedules, leases, pause state and daily limits. This is not
