@@ -5,6 +5,7 @@ import { Mail, PenLine, LoaderCircle, Pause } from 'lucide-react'
 import OutreachLiveMonitor from '@/components/outreach-live-monitor'
 import OutreachContactDirectory from '@/components/outreach-contact-directory'
 import SmtpPasswordHelp from '@/components/smtp-password-help'
+import SmtpServerHelp from '@/components/smtp-server-help'
 
 type Attachment = { id?: string; name: string; type: string; size: number; content?: string }
 
@@ -165,7 +166,7 @@ export default function EmailOutreachManager() {
         <fieldset disabled={connecting || busy} className="contents">
           <label className="text-sm font-semibold">Business sender name<input required maxLength={120} value={mailbox.senderName} onChange={e => setMailbox({ ...mailbox, senderName: e.target.value })} className={field} placeholder="Your business name" /></label>
           <label className="text-sm font-semibold">Business email<input required type="email" autoComplete="username" value={mailbox.email} onChange={e => setMailbox({ ...mailbox, email: e.target.value })} className={field} placeholder="you@yourbusiness.com" /></label>
-          <label className="text-sm font-semibold">SMTP server<input required value={mailbox.host} onChange={e => setMailbox({ ...mailbox, host: e.target.value })} className={field} placeholder="smtp.yourprovider.com" /></label>
+          <div><div className="flex items-center gap-1.5"><label htmlFor="smtp-mailbox-server" className="text-sm font-semibold">SMTP server</label><SmtpServerHelp /></div><input id="smtp-mailbox-server" required value={mailbox.host} onChange={e => setMailbox({ ...mailbox, host: e.target.value })} className={field} placeholder="For Gmail: smtp.gmail.com" /></div>
           <label className="text-sm font-semibold">Secure SMTP port<select value={mailbox.port} onChange={e => setMailbox({ ...mailbox, port: e.target.value })} className={field}><option value="587">587 - STARTTLS</option><option value="465">465 - TLS</option></select></label>
           <div className="sm:col-span-2"><div className="flex items-center gap-1.5"><label htmlFor="smtp-mailbox-password" className="text-sm font-semibold">SMTP password / app password</label><SmtpPasswordHelp /></div><input id="smtp-mailbox-password" required type="password" autoComplete="new-password" value={mailbox.password} onChange={e => setMailbox({ ...mailbox, password: e.target.value })} className={field} /></div>
         </fieldset>
